@@ -1,0 +1,461 @@
+openapi: 3.0.3
+info: 
+  title: Server Management System API
+  description: |
+    API documentation for the Server Management System.
+    
+    ## Architecture Flow
+    
+    1. **Data Synchronization**: User sends POST /sync to Django → Django sends GET /servers to Vendor API → Django syncs with Postgres DB
+    2. **Data Query**: User queries via FastAPI → FastAPI reads from Postgres DB → Returns results to User
+    
+    ## Components
+    
+    - **Vendor API** (Port 8000): External cloud provider API (mocked)
+    - **Django** (Port 8001): Backend API for synchronization operations
+    - **FastAPI** (Port 8002): User-facing API for query operations
+    - **Postgres DB**: Database storing server data
+  version: '1.0.0'
+
+servers:
+  - url: http://192.168.2.146:8000
+    description: Vendor API (External - called by Django)
+  - url: http://192.168.2.146:8001
+    description: Django Backend API (User sends sync requests here)
+  - url: http://192.168.2.146:8002
+    description: FastAPI Query API (User queries servers here) 
+
+tags:
+  - name: Vendor API
+    description: Vendor API endpoints (used by Django)
+  - name: Server 
+    description: Server synchronization operations
+  - name: FastAPI Servers
+    description: Server query operations
+
+paths:
+  # Vendor API Endpoint (Port 8000 - used by Django)
+  /external/servers:
+    get:
+      tags:
+        - Vendor API
+      summary: Get all servers from vendor API
+      description: |
+        Returns a list of all servers from the vendor API.
+        
+        This endpoint is on the Vendor API server (Port 8000) and is called by Django during synchronization.
+        Users do not call this endpoint directly.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      description: Unique identifier for the server
+                      example: "srv-001"
+                    name:
+                      type: string
+                      description: Name of the server
+                      example: "web-server-01"
+                    type:
+                      type: string
+                      description: Type of server (e.g., web, database, application)
+                      example: "web"
+                    rack_id:
+                      type: string
+                      description: Identifier of the physical rack where the server is located
+                      example: "rack-05"
+                    rack_name:
+                      type: string
+                      description: Name of the physical rack
+                      example: "Data Center Rack 5"
+                    region:
+                      type: string
+                      description: Geographic region where the server is located
+                      example: "us-east-1"
+                    ip_address:
+                      type: string
+                      description: IP address of the server
+                      example: "192.168.1.100"
+                    tag:
+                      type: string
+                      description: Tag or label associated with the server
+                      example: "production"
+                    cpu:
+                      type: string
+                      description: CPU specification of the server
+                      example: "Intel Xeon E5-2680 v4"
+                    memory:
+                      type: string
+                      description: Memory/RAM specification of the server
+                      example: "32GB"
+                    storage:
+                      type: string
+                      description: Storage capacity of the server
+                      example: "500GB SSD"
+                    created_date:
+                      type: string
+                      description: Date and time when the server was created (ISO 8601 format)
+                      example: "2024-01-15T10:30:00Z"
+                    updated_date:
+                      type: string
+                      description: Date and time when the server was last updated (ISO 8601 format)
+                      example: "2024-01-20T14:45:00Z"
+                    engaged_upto:
+                      type: string
+                      description: Date until which the server is engaged/reserved (ISO 8601 format)
+                      example: "2025-12-31T23:59:59Z"
+                      
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Error type or code
+                    example: "InternalServerError"
+                  message:
+                    type: string
+                    description: Detailed error message
+                    example: "An unexpected error occurred while processing the request"
+
+  # Django Sync Endpoint (Port 8001)
+  /server/sync:
+    post:
+      tags:
+        - Server 
+      summary: Synchronize servers from vendor API
+      description: |
+        Triggers synchronization between vendor API and database.
+        
+        This endpoint is on the Django server (Port 8001).
+        
+        **Flow:**
+        1. User sends POST /sync request to Django
+        2. Django sends GET /servers request to Vendor API (Port 8000)
+        3. Django compares vendor data with database
+        4. Django performs sync operations:
+           - Creates new servers
+           - Updates existing servers
+           - Deletes missing servers
+        5. Returns sync statistics
+
+      responses:
+        '200':
+          description: Synchronization completed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    description: Status of the synchronization
+                    example: "success"
+                  message:
+                    type: string
+                    description: Message from the synchronization
+                    example: "Synchronization completed successfully"
+                  created:
+                    type: integer
+                    description: Number of new servers created
+                    example: 5
+                  updated:
+                    type: integer
+                    description: Number of existing servers updated
+                    example: 12
+                  deleted:
+                    type: integer
+                    description: Number of servers deleted
+                    example: 2
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Error type or code
+                    example: "InternalServerError"
+                  message:
+                    type: string
+                    description: Detailed error message
+                    example: "An unexpected error occurred during synchronization"
+
+  # Django Update Endpoint (Port 8001)
+  /server/update:
+    put:
+      tags:
+        - Server 
+      summary: Update a server
+      description: |
+        Updates a specific server with new information.
+        
+        This endpoint is on the Django server (Port 8001).
+        
+        **Required Fields:**
+        - server_id: The ID of the server to update
+        - vendor_name: The vendor name for the server
+        
+        **Optional Fields:**
+        - team_name: Name of the team responsible for the server
+        - environment: Environment where the server is deployed
+        - tag: Tag or label associated with the server
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - server_id
+                - vendor_name
+              properties:
+                server_id:
+                  type: integer
+                  description: Unique identifier of the server to update
+                  example: 1
+                vendor_name:
+                  type: string
+                  description: Vendor or cloud provider name
+                  example: "AWS"
+                team_name:
+                  type: string
+                  description: Name of the team responsible for the server
+                  example: "DevOps Team"
+                environment:
+                  type: string
+                  description: Environment where the server is deployed (e.g., production, staging, development)
+                  example: "production"
+                tag:
+                  type: string
+                  description: Tag or label associated with the server
+                  example: "production"
+      responses:
+        '200':
+          description: Server updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    description: Success message
+                    example: "server with id 1 updated successfully"
+        '400':
+          description: Bad request - validation error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Error type or code
+                    example: "ValidationError"
+                  message:
+                    type: string
+                    description: Detailed error message
+                    example: "server_id and vendor_name are required fields"
+        '404':
+          description: Server not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Error type or code
+                    example: "NotFoundError"
+                  message:
+                    type: string
+                    description: Detailed error message
+                    example: "Server with the specified ID was not found"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Error type or code
+                    example: "InternalServerError"
+                  message:
+                    type: string
+                    description: Detailed error message
+                    example: "An unexpected error occurred while updating the server"
+
+  # FastAPI Query Endpoints (Port 8002)
+  /api/servers:
+    get:
+      tags:
+        - FastAPI Servers
+      summary: List all servers from database
+      description: |
+        Returns a list of all servers stored in the database.
+        This endpoint queries the Postgres database (not the vendor API).
+        Supports filtering by vendor, environment, and team.
+      
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      description: Unique identifier for the server
+                      example: "srv-001"
+                    name:
+                      type: string
+                      description: Name of the server
+                      example: "web-server-01"
+                    status:
+                      type: string
+                      description: Current status of the server (e.g., active, inactive, maintenance)
+                      example: "active"
+                    region:
+                      type: string
+                      description: Geographic region where the server is located
+                      example: "us-east-1"
+                    ip_address:
+                      type: string
+                      description: IP address of the server
+                      example: "192.168.1.100"
+                    vendor:
+                      type: string
+                      description: Vendor or cloud provider name
+                      example: "AWS"
+                    environment:
+                      type: string
+                      description: Environment where the server is deployed (e.g., production, staging, development)
+                      example: "production"
+                    team:
+                      type: object
+                      description: Team information associated with the server
+                      properties:
+                        name:
+                          type: string
+                          description: Name of the team responsible for the server
+                          example: "DevOps Team"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Error type or code
+                    example: "InternalServerError"
+                  message:
+                    type: string
+                    description: Detailed error message
+                    example: "An unexpected error occurred while querying the database"
+
+  /api/servers/{server_id}:
+    get:
+      tags:
+        - FastAPI Servers
+      summary: Get server by ID
+      description: Returns detailed information about a specific server.
+      operationId: getServerById
+      parameters:
+        - name: server_id
+          in: path
+          required: true
+          description: Unique server identifier
+          schema:
+            type: number
+          example: 1
+      responses:
+        '200':
+          description: Server found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                    description: Unique server identifier
+                    example: 1
+                  name:
+                    type: string
+                    description: Name of the server
+                    example: "web-server-01"
+                  status:
+                    type: string
+                    description: Current status of the server (e.g., active, inactive, maintenance)
+                    example: "active"
+                  region:
+                    type: string
+                    description: Geographic region where the server is located
+                    example: "us-east-1"
+                  ip_address:
+                    type: string
+                    description: IP address of the server
+                    example: "192.168.1.100"
+                  vendor:
+                    type: string
+                    description: Vendor or cloud provider name
+                    example: "AWS"
+                  environment:
+                    type: string
+                    description: Environment where the server is deployed (e.g., production, staging, development)
+                    example: "production"
+                  team_name:
+                    type: string
+                    description: Name of the team responsible for the server
+                    example: "DevOps Team"
+        '404':
+          description: Server not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Error type or code
+                    example: "NotFoundError"
+                  message:
+                    type: string
+                    description: Detailed error message
+                    example: "Server with the specified ID was not found"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    description: Error type or code
+                    example: "InternalServerError"
+                  message:
+                    type: string
+                    description: Detailed error message
+                    example: "An unexpected error occurred while retrieving server information"
+

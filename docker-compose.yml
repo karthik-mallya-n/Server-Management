@@ -1,0 +1,96 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: server_management_db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-server_management}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - server_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Vendor API (Mock)
+  vendor_api:
+    build:
+      context: ./vendor_api
+      dockerfile: Dockerfile
+    container_name: vendor_api
+    ports:
+      - "${VENDOR_PORT:-8000}:8000"
+    networks:
+      - server_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Django Backend
+  django_backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.django
+    container_name: django_backend
+    environment:
+      DB_NAME: ${DB_NAME:-server_management}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      VENDOR_API_URL: http://vendor_api:8000
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-your-secret-key-here}
+      DEBUG: ${DEBUG:-True}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-192.168.2.146,localhost,127.0.0.1}
+    ports:
+      - "${DJANGO_PORT:-8001}:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vendor_api:
+        condition: service_healthy
+    networks:
+      - server_network
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py init_teams &&
+             python manage.py runserver 0.0.0.0:8001"
+
+  # FastAPI Query Service
+  fastapi_service:
+    build:
+      context: ./fastapi_service
+      dockerfile: Dockerfile
+    container_name: fastapi_service
+    environment:
+      DB_NAME: ${DB_NAME:-server_management}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_HOST: postgres
+      DB_PORT: 5432
+    ports:
+      - "${FASTAPI_PORT:-8002}:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - server_network
+    command: uvicorn main:app --host 0.0.0.0 --port 8002 --reload
+
+networks:
+  server_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
